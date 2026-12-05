@@ -1,7 +1,7 @@
 {
   "name": "picklekick",
   "version": "1.0.0",
-  "description": "A silly first-person free-kick game with a pickle goalie.",
+  "description": "A silly free-kick game: fruit-and-veg strikers against a pickle goalie.",
   "type": "module",
   "private": true,
   "scripts": {

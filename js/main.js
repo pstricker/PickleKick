@@ -1,6 +1,6 @@
 // PickleKick: boots the game, runs the frame loop, and moves between game states.
 //
-//   TITLE -> AIM -> SPIN -> POWER -> WINDUP -> FLIGHT -> RESULT -> (AIM | LEVEL_END)
+//   TITLE -> PICK -> AIM -> SPIN -> POWER -> WINDUP -> FLIGHT -> RESULT -> (AIM | LEVEL_END)
 import * as THREE from 'three';
 import {
   GOAL, BALL_R, FIXED_DT, SWEET, makeBall, stepBall, tracePath, solveKick, spinFromTap,
@@ -11,22 +11,26 @@ import { getLevel, kickSpot, scoreKick, starsFor, KICKS_PER_LEVEL, GOALS_TO_PASS
 import { createStadium } from './scene.js';
 import { Pickle } from './pickle.js';
 import { Wall } from './wall.js';
-import { BallView, Boot } from './ball.js';
+import { BallView } from './ball.js';
+import { Kicker, KICKERS, RUNUP_TIME, showcaseBall } from './kicker.js';
 import { AimControl, SpinControl, PowerControl, clampAim } from './controls.js';
 import { Preview, TargetMarker, Shake, confetti } from './effects.js';
 import { sfx, unlockAudio, isMuted, setMuted } from './audio.js';
 import * as hud from './hud.js';
 
 const S = {
-  TITLE: 'title', AIM: 'aim', SPIN: 'spin', POWER: 'power',
+  TITLE: 'title', PICK: 'pick', AIM: 'aim', SPIN: 'spin', POWER: 'power',
   WINDUP: 'windup', FLIGHT: 'flight', RESULT: 'result', LEVEL_END: 'levelEnd',
 };
 
 const PREVIEW_POWER = 0.72;  // the preview line assumes a "perfect" kick until you set power
-const WINDUP_TIME = 0.16;    // seconds for the boot to swing into the ball
+const WINDUP_TIME = RUNUP_TIME; // seconds for the kicker to run up and reach the ball
 const RESULT_TIME = 2.4;     // seconds to enjoy the result before the next kick
-const CAM_BACK = 4.6, CAM_HEIGHT = 1.65;
+const CAM_BACK = 7.5, CAM_HEIGHT = 2.2;   // the camera floats behind and above the kicker
+const KICKER_ROOM = { back: 2.0, side: 1.5 }; // space behind and beside the ball that must stay in view
+const PICK_SPOT = { x: 0, z: 9 };         // where the strikers show off on the picker screen
 const BEST_KEY = 'picklekick.best';
+const KICKER_KEY = 'picklekick.kicker';
 
 const pick = (list) => list[(Math.random() * list.length) | 0];
 const rad = (deg) => (deg * Math.PI) / 180;
@@ -61,7 +65,7 @@ const stadium = createStadium(scene, renderer);
 const pickle = new Pickle(scene);
 const wall = new Wall(scene);
 const ballView = new BallView(scene);
-const boot = new Boot(scene);
+const kicker = new Kicker(scene);
 const preview = new Preview(scene);
 const marker = new TargetMarker(scene);
 const shake = new Shake();
@@ -72,6 +76,10 @@ function loadBest() {
 }
 function saveBest() {
   try { localStorage.setItem(BEST_KEY, JSON.stringify(G.best)); } catch { /* storage blocked: fine */ }
+}
+
+function loadKicker() {
+  try { return localStorage.getItem(KICKER_KEY) || KICKERS[0].id; } catch { return KICKERS[0].id; }
 }
 
 /** All the changing game state lives here. */
@@ -92,6 +100,7 @@ const G = {
   flight: null,
   stateT: 0,
   best: loadBest(),
+  kickerId: loadKicker(),
 };
 
 // Camera rig: where the camera wants to be and what it wants to look at.
@@ -111,16 +120,17 @@ function kickDir() {
 }
 
 /**
- * Stand the camera behind the ball. The field of view is chosen so the ball is
- * at the bottom of the screen and the whole goal fits, on wide and tall screens.
+ * Stand the camera behind and above the kicker. The field of view is chosen so
+ * the kicker's feet are at the bottom of the screen and the whole goal fits, on
+ * wide and tall screens.
  */
 function frameKickCamera() {
   const dir = kickDir();
   cam.basePos.set(G.spot.x - dir.x * CAM_BACK, CAM_HEIGHT, G.spot.z - dir.z * CAM_BACK);
   const dist = dir.dist + CAM_BACK;
-  const bottom = -(Math.atan((CAM_HEIGHT - BALL_R) / CAM_BACK) + rad(4));
+  const bottom = -(Math.atan(CAM_HEIGHT / (CAM_BACK - KICKER_ROOM.back)) + rad(2));
   const top = Math.atan((GOAL.height + 1.5 - CAM_HEIGHT) / dist) + rad(1);
-  const halfH = Math.atan((GOAL.halfW + 1.6) / dist);
+  const halfH = Math.max(Math.atan((GOAL.halfW + 1.6) / dist), Math.atan(KICKER_ROOM.side / (CAM_BACK - KICKER_ROOM.back)));
   const fov = Math.max(rad(30), top - bottom, 2 * Math.atan(Math.tan(halfH) / camera.aspect));
   const pitch = bottom + fov / 2;
   cam.baseFov = THREE.MathUtils.radToDeg(fov);
@@ -137,6 +147,11 @@ function updateCamera(dt) {
     cam.pos.set(Math.sin(a) * 5, 1.9, 8.5 + Math.cos(a) * 1.5);
     cam.look.set(0, 1.25, 0);
     cam.fov = camera.aspect < 1 ? 62 : 42;
+  } else if (G.state === S.PICK) {
+    const tall = camera.aspect < 1;
+    cam.pos.set(PICK_SPOT.x, 1.15, PICK_SPOT.z + (tall ? 5.2 : 4.2));
+    cam.look.set(PICK_SPOT.x, tall ? 0.45 : 0.55, PICK_SPOT.z);
+    cam.fov = tall ? 50 : 36;
   } else {
     cam.pos.copy(cam.basePos);
     cam.look.copy(cam.baseLook);
@@ -174,7 +189,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  if (G.state !== S.TITLE) frameKickCamera();
+  if (G.state !== S.TITLE && G.state !== S.PICK) frameKickCamera();
 }
 window.addEventListener('resize', resize);
 
@@ -193,6 +208,24 @@ function updatePreview(power = PREVIEW_POWER) {
 
 const isTouch = () => window.matchMedia('(pointer: coarse)').matches;
 
+/** The picker screen: the chosen striker shows off in front of the goal. */
+function enterPick() {
+  G.state = S.PICK; G.stateT = 0;
+  G.ball = makeBall(showcaseBall(PICK_SPOT.x, PICK_SPOT.z));
+  stadium.setSpot(G.ball.p.x, G.ball.p.z);
+  kicker.setCharacter(G.kickerId);
+  kicker.showcase(PICK_SPOT.x, PICK_SPOT.z);
+  hud.setPicked(G.kickerId);
+  hud.showScreen('pick');
+}
+
+function pickKicker(id) {
+  G.kickerId = id;
+  kicker.setCharacter(id);
+  hud.setPicked(id);
+  try { localStorage.setItem(KICKER_KEY, id); } catch { /* storage blocked: fine */ }
+}
+
 function startLevel(n) {
   G.levelNum = n;
   G.level = getLevel(n);
@@ -200,6 +233,7 @@ function startLevel(n) {
   G.levelStartScore = G.score;
   G.streak = 0;
   pickle.setLevel(G.level);
+  kicker.setCharacter(G.kickerId);
   hud.showScreen(null);
   hud.showPlayHud(true);
   hud.setLevel(n);
@@ -210,12 +244,13 @@ function startLevel(n) {
 function setupKick(first = false) {
   G.spot = kickSpot(G.level);
   G.ball = makeBall(ballStart());
+  stadium.setSpot(G.spot.x, G.spot.z);
   G.target = { x: 0, y: 1.3 };
   G.tap = { sx: 0, sy: 0 };
   G.flight = null;
   pickle.reset();
   wall.setup(G.spot, G.level);
-  boot.hide();
+  kicker.ready(G.spot, kickDir());
   frameKickCamera();
   if (first) snapCamera();
   hud.clearBanner();
@@ -259,6 +294,7 @@ function enterWindup(power) {
   hud.hideSpeech();
   marker.show(false);
   preview.hide();
+  kicker.run();
 }
 
 /** The boot meets the ball: work out the shot and let it fly. */
@@ -366,6 +402,7 @@ function resolve(outcome, cross) {
     if (outcome !== 'save') sfx.miss();
   }
   pickle.react(outcome);
+  kicker.react(goal);
   const punKind = goal ? 'goal' : outcome === 'save' ? 'save' : outcome === 'blocked' ? 'blocked' : 'miss';
   hud.speech(pickPun(punKind), 2200);
   G.state = S.RESULT; G.stateT = 0;
@@ -401,9 +438,10 @@ function goHome() {
   G.state = S.TITLE; G.stateT = 0;
   G.score = 0;
   aimControl.disable(); spinControl.disable(); powerControl.disable();
-  marker.show(false); preview.hide(); boot.hide(); wall.hide();
+  marker.show(false); preview.hide(); kicker.hide(); wall.hide();
   pickle.reset();
   G.ball = makeBall({ x: 0.9, y: BALL_R, z: 2.2 });
+  stadium.setSpot(G.ball.p.x, G.ball.p.z);
   hud.showPlayHud(false);
   hud.hideSpeech();
   hud.clearBanner();
@@ -424,9 +462,11 @@ const spinControl = new SpinControl(hud.el.spinPad, {
 const powerControl = new PowerControl({ onLock: (value) => enterWindup(value) });
 
 const button = (node, fn) => node.addEventListener('click', () => { unlockAudio(); sfx.click(); fn(); });
-button(hud.el.playBtn, () => { G.score = 0; startLevel(1); });
+button(hud.el.playBtn, enterPick);
 button(hud.el.howBtn, () => hud.showScreen('how'));
-button(hud.el.howPlayBtn, () => { G.score = 0; startLevel(1); });
+button(hud.el.howPlayBtn, enterPick);
+button(hud.el.kickoffBtn, () => { G.score = 0; startLevel(1); });
+hud.buildPicker(KICKERS, (id) => { unlockAudio(); sfx.click(); pickKicker(id); });
 button(hud.el.homeBtn, goHome);
 button(hud.el.nextBtn, () => {
   if (G.levelPassed) startLevel(G.levelNum + 1);
@@ -504,11 +544,7 @@ function update(dt) {
       pickle.step(dt);
   }
 
-  // The boot swings through the ball during the wind-up and just after.
-  if (G.state === S.WINDUP) boot.pose(G.stateT / WINDUP_TIME, ballStart(), kickDir());
-  else if (G.state === S.FLIGHT && G.stateT < 0.25) boot.pose(1 + G.stateT / 0.25, ballStart(), kickDir());
-  else boot.hide();
-
+  kicker.update(dt, G.time);
   wall.sync(G.time);
   pickle.sync(G.time, G.ball.p);
   ballView.sync(G.ball, dt);
@@ -537,4 +573,4 @@ snapCamera();
 requestAnimationFrame(frame);
 
 // A small handle for poking at the game from the browser console.
-window.__pk = { G, S, pickle, SWEET, update, render: () => renderer.render(scene, camera) };
+window.__pk = { G, S, pickle, kicker, SWEET, update, render: () => renderer.render(scene, camera) };

@@ -1,10 +1,12 @@
 # PickleKick 🥒⚽
 
-A silly first-person free-kick game. Can you score on the big dill?
+A silly free-kick game where you play a fruit-or-veg striker, seen from behind. Can you score on the big dill?
 
 **Play it:** https://philstricker.com/PickleKick/
 
 ## How to play
+
+Pick your striker first: Harry Kale, Bukayo Sak-arrot, Jude Berry-ham or Lemon Yamal. Then:
 
 1. **Aim** – slide the target where you want the ball to go, then tap to lock it.
 2. **Spin** – tap the side of the ball to make the shot curve. The rainbow line shows the path.
@@ -37,6 +39,7 @@ node --test
 - `js/physics.js` – ball flight, spin and collisions (no browser code, unit tested)
 - `js/levels.js` – level difficulty and scoring
 - `js/pickle.js`, `js/wall.js`, `js/ball.js`, `js/scene.js` – the 3D characters and stadium
+- `js/kicker.js` – the four strikers and their run-up and kick animation
 - `js/crowd.js`, `assets/crowd/` – the stands and the crowd of pickle cut-outs (256x512 PNGs with
   see-through backgrounds)
 - `js/memeskin.js`, `assets/pickle-meme.png` – the goalie's photo skin. Replace the image with another

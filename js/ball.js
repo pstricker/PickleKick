@@ -1,4 +1,4 @@
-// What the ball (and the kicker's boot) look like. The ball's movement comes
+// What the ball looks like. The ball's movement comes
 // from physics.js; this file only draws it.
 import * as THREE from 'three';
 import { BALL_R } from './physics.js';
@@ -59,39 +59,4 @@ export class BallView {
     this.shadow.scale.set(s, s, s);
     this.shadow.material.opacity = 0.4 * s;
   }
-}
-
-/** The kicker's boot, which swings in from the bottom of the screen. */
-export class Boot {
-  constructor(scene) {
-    this.group = new THREE.Group();
-    const shoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.3, 6, 12), new THREE.MeshPhongMaterial({ color: 0xff8a1f, shininess: 60 }));
-    shoe.rotation.x = Math.PI / 2;
-    shoe.scale.y = 0.75;
-    this.group.add(shoe);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.235, 0.12, 0.07), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    stripe.position.set(0, 0.03, -0.05);
-    this.group.add(stripe);
-    const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.5, 12), new THREE.MeshLambertMaterial({ color: 0x3aa0ff }));
-    sock.position.set(0, 0.28, 0.2);
-    this.group.add(sock);
-    this.group.visible = false;
-    scene.add(this.group);
-  }
-
-  /** k: 0 = start of the swing, 1 = hitting the ball, up to 2 = follow-through. */
-  pose(k, ball, dir) {
-    this.group.visible = k >= 0 && k < 2;
-    if (!this.group.visible) return;
-    const back = 1.5 * (1 - k); // metres behind the ball (negative = past it)
-    const side = 0.3 * Math.max(0, 1 - k);
-    this.group.position.set(
-      ball.x - dir.x * (back + 0.3) + -dir.z * side,
-      0.16 + Math.abs(1 - k) * 0.3,
-      ball.z - dir.z * (back + 0.3) + dir.x * side
-    );
-    this.group.rotation.y = Math.atan2(-dir.x, -dir.z);
-  }
-
-  hide() { this.group.visible = false; }
 }

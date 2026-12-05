@@ -11,7 +11,8 @@ export const el = {
   powerPanel: $('power-panel'), powerMarker: $('power-marker'),
   banner: $('banner'), tags: $('tags'), speech: $('speech'), confetti: $('confetti'),
   mute: $('mute-btn'),
-  screens: { title: $('screen-title'), how: $('screen-how'), level: $('screen-level') },
+  screens: { title: $('screen-title'), how: $('screen-how'), pick: $('screen-pick'), level: $('screen-level') },
+  pickList: $('pick-list'), kickoffBtn: $('kickoff-btn'),
   playBtn: $('play-btn'), howBtn: $('how-btn'), howPlayBtn: $('how-play-btn'),
   nextBtn: $('next-btn'), homeBtn: $('home-btn'),
   bestLine: $('best-line'),
@@ -28,9 +29,30 @@ function replay(node, className) {
   node.className = className;
 }
 
-/** Show one menu screen ('title' | 'how' | 'level'), or none with null. */
+/** Show one menu screen ('title' | 'how' | 'pick' | 'level'), or none with null. */
 export function showScreen(name) {
   for (const [key, node] of Object.entries(el.screens)) show(node, key === name);
+}
+
+/** Fill the picker with one button per striker. onPick(id) is called when one is tapped. */
+export function buildPicker(kickers, onPick) {
+  el.pickList.innerHTML = '';
+  for (const k of kickers) {
+    const b = document.createElement('button');
+    b.className = 'pick-btn';
+    b.dataset.id = k.id;
+    b.innerHTML = `<span class="pick-emoji">${k.emoji}</span><span>${k.name}</span>`;
+    b.addEventListener('click', () => onPick(k.id));
+    el.pickList.appendChild(b);
+  }
+}
+
+/** Highlight the chosen striker's button. */
+export function setPicked(id) {
+  for (const b of el.pickList.children) {
+    b.classList.toggle('on', b.dataset.id === id);
+    b.setAttribute('aria-pressed', b.dataset.id === id);
+  }
 }
 
 export function showPlayHud(on) {
